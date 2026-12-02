@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<response>
+  <header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header>
+  <body>
+    <items>
+      <item>
+        <aptNm>은마</aptNm><buildYear>1979</buildYear><contractTerm>26.11~28.11</contractTerm>
+        <contractType>신규</contractType><dealDay>8</dealDay><dealMonth>10</dealMonth>
+        <dealYear>2026</dealYear><deposit>55,000</deposit><excluUseAr>76.79</excluUseAr>
+        <floor>4</floor><jibun>316</jibun><monthlyRent>0</monthlyRent>
+        <sggCd>11680</sggCd><umdNm>대치동</umdNm>
+      </item>
+      <item>
+        <aptNm>래미안대치팰리스</aptNm><buildYear>2015</buildYear><contractTerm> </contractTerm>
+        <contractType> </contractType><dealDay>21</dealDay><dealMonth>10</dealMonth>
+        <dealYear>2026</dealYear><deposit>100,000</deposit><excluUseAr>84.97</excluUseAr>
+        <floor>11</floor><jibun>316</jibun><monthlyRent>250</monthlyRent>
+        <sggCd>11680</sggCd><umdNm>대치동</umdNm>
+      </item>
+    </items>
+    <numOfRows>1000</numOfRows><pageNo>1</pageNo><totalCount>2</totalCount>
+  </body>
+</response>

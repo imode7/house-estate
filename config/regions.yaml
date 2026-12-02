@@ -1,0 +1,16 @@
+# 위에 있을수록 비싼 지역입니다. 순서를 바꾸거나 지역을 추가해 사용하세요.
+# lawd_cd = 법정동 시군구 코드 앞 5자리 (https://www.code.go.kr 에서 조회)
+regions:
+  - {name: 서울 강남구, lawd_cd: "11680"}
+  - {name: 서울 서초구, lawd_cd: "11650"}
+  - {name: 서울 송파구, lawd_cd: "11710"}
+  - {name: 서울 용산구, lawd_cd: "11170"}
+  - {name: 서울 성동구, lawd_cd: "11200"}
+  - {name: 서울 마포구, lawd_cd: "11440"}
+
+# 월세를 보증금으로 환산할 때 쓰는 연 전환율.
+# 환산보증금 = 보증금 + 월세 × 12 ÷ 전환율
+rent_conversion_rate: 0.05
+
+# 최근 몇 개월의 실거래·호가를 비교에 쓸지
+lookback_months: 6

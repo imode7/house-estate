@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아파트 가격 비교</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
+    --line: #e3e2dd; --accent: #2457c5; --accent-text: #ffffff; --ask: #a0521c; --error: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #20201e; --text: #ecebe6; --muted: #a3a29b;
+      --line: #34332f; --accent: #7aa2f7; --accent-text: #0f1420; --ask: #e0a26b; --error: #f2b8b5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  form { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px;
+         display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+                  border-radius: 6px; padding: 8px; width: 100%; }
+  .deal { display: flex; gap: 6px; }
+  .deal label { display: flex; align-items: center; gap: 4px; color: var(--text); font-size: 15px; }
+  .deal input { width: auto; }
+  button { font: inherit; background: var(--accent); color: var(--accent-text); border: 0;
+           border-radius: 6px; padding: 9px 16px; cursor: pointer; align-self: end; }
+  .hidden { display: none; }
+  #summary { margin: 20px 0 8px; color: var(--muted); }
+  #error { color: var(--error); margin-top: 16px; }
+  .table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line);
+                border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  tr:last-child td { border-bottom: 0; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  td.wrap { white-space: normal; min-width: 140px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag { font-size: 12px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
+  .tag.ask { color: var(--ask); }
+  .tag.deal { color: var(--muted); }
+  .muted { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>아파트 가격 비교</h1>
+  <p class="sub">내 지역보다 비싼 지역에서, 내 가격보다 싼 아파트를 찾습니다. 금액 단위는 만원입니다.</p>
+
+  <form id="form">
+    <label>내 지역
+      <select id="region" required></select>
+    </label>
+    <div>
+      <span class="muted">거래 유형</span>
+      <div class="deal">
+        <label><input type="radio" name="deal" value="sale" checked>매매</label>
+        <label><input type="radio" name="deal" value="jeonse">전세</label>
+        <label><input type="radio" name="deal" value="monthly">월세</label>
+      </div>
+    </div>
+    <label>기준 단지 (선택)
+      <input id="complex" list="complex-list" placeholder="단지 이름 검색" autocomplete="off">
+      <datalist id="complex-list"></datalist>
+    </label>
+    <label id="f-price">매매가 (만원)
+      <input id="price" type="number" min="0" step="100" placeholder="예: 150000">
+    </label>
+    <label id="f-deposit" class="hidden">보증금 (만원)
+      <input id="deposit" type="number" min="0" step="100" placeholder="예: 80000">
+    </label>
+    <label id="f-rent" class="hidden">월세 (만원)
+      <input id="rent" type="number" min="0" step="1" placeholder="예: 200">
+    </label>
+    <label>전용면적 ㎡ (선택, ±10%)
+      <input id="area" type="number" min="1" step="0.1" placeholder="예: 84">
+    </label>
+    <button type="submit">검색</button>
+  </form>
+
+  <div id="error" role="alert"></div>
+  <p id="summary"></p>
+  <div class="table-wrap"><table id="results" class="hidden">
+    <thead><tr>
+      <th>지역</th><th>단지</th><th>전용㎡</th><th>대표 가격</th><th>출처</th><th>날짜</th>
+      <th>참고 실거래</th><th>입력보다</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const complexIds = new Map();
+
+function won(manwon) {
+  if (manwon == null) return "-";
+  const eok = Math.floor(manwon / 10000), rest = manwon % 10000;
+  if (eok && rest) return `${eok}억 ${rest.toLocaleString()}만`;
+  if (eok) return `${eok}억`;
+  return `${rest.toLocaleString()}만`;
+}
+function quoteText(q, deal) {
+  if (deal === "sale") return won(q.price);
+  if (deal === "jeonse") return won(q.deposit);
+  return `${won(q.deposit)} / 월 ${q.monthly_rent}만`;
+}
+function dealType() { return document.querySelector("input[name=deal]:checked").value; }
+function syncFields() {
+  const d = dealType();
+  $("f-price").classList.toggle("hidden", d !== "sale");
+  $("f-deposit").classList.toggle("hidden", d === "sale");
+  $("f-rent").classList.toggle("hidden", d !== "monthly");
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+
+async function loadRegions() {
+  const res = await fetch("/api/regions");
+  const data = await res.json();
+  $("region").innerHTML = data.regions
+    .map((r) => `<option value="${r.lawd_cd}">${r.rank}. ${esc(r.name)}</option>`).join("");
+  $("region").selectedIndex = data.regions.length - 1;
+}
+
+let searchTimer;
+$("complex").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    const q = $("complex").value.trim();
+    const res = await fetch(`/api/complexes?region=${$("region").value}&q=${encodeURIComponent(q)}`);
+    if (!res.ok) return;
+    const list = await res.json();
+    complexIds.clear();
+    $("complex-list").innerHTML = list.map((c) => {
+      const label = `${c.name} (${c.dong})`;
+      complexIds.set(label, c.id);
+      return `<option value="${esc(label)}"></option>`;
+    }).join("");
+  }, 200);
+});
+$("region").addEventListener("change", () => { $("complex").value = ""; complexIds.clear(); });
+document.querySelectorAll("input[name=deal]").forEach((el) => el.addEventListener("change", syncFields));
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("error").textContent = "";
+  const d = dealType();
+  const num = (id) => ($(id).value === "" ? null : Number($(id).value));
+  const body = { region_lawd_cd: $("region").value, deal_type: d };
+  if (d === "sale") body.price = num("price");
+  else body.deposit = num("deposit");
+  if (d === "monthly") body.monthly_rent = num("rent");
+  const cid = complexIds.get($("complex").value);
+  if (cid) body.complex_id = cid;
+  if (num("area")) body.area_m2 = num("area");
+  for (const k of Object.keys(body)) if (body[k] === null) delete body[k];
+
+  const res = await fetch("/api/search", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail)
+      ? data.detail.map((x) => x.msg.replace(/^Value error, /, "")).join(", ") : data.detail;
+    $("error").textContent = detail;
+    $("results").classList.add("hidden");
+    $("summary").textContent = "";
+    return;
+  }
+  const regions = data.target_regions.map((r) => r.name).join(", ") || "없음 (가장 비싼 지역입니다)";
+  $("summary").textContent =
+    `기준 ${won(data.input_amount)} · 비교 지역: ${regions} · ${data.since} 이후 데이터 · ` +
+    `${data.amount_note} · ${data.results.length}건`;
+  $("results").querySelector("tbody").innerHTML = data.results.map((it) => {
+    const rep = it.representative, ref = it.reference;
+    const src = rep.source === "ask"
+      ? '<span class="tag ask">호가</span>' : '<span class="tag deal">실거래</span>';
+    return `<tr>
+      <td>${esc(it.region_name)}</td>
+      <td class="wrap">${esc(it.complex.name)} <span class="muted">${esc(it.complex.dong)}</span></td>
+      <td class="num">${it.area_m2.toFixed(2)}</td>
+      <td class="num">${quoteText(rep, d)}</td>
+      <td>${src}</td>
+      <td>${rep.deal_date}</td>
+      <td class="num">${ref ? `${quoteText(ref, d)}<br><span class="muted">${ref.deal_date}</span>` : "-"}</td>
+      <td class="num">${won(it.cheaper_by)} 저렴</td>
+    </tr>`;
+  }).join("");
+  $("results").classList.remove("hidden");
+});
+
+syncFields();
+loadRegions();
+</script>
+</body>
+</html>
