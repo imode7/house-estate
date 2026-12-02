@@ -3,7 +3,7 @@
 내 아파트의 위치와 가격을 넣으면, **내 지역과 같거나 더 비싼 급지의 다른 지역들**에서 **그 가격보다 저렴한 아파트**를 찾아 줍니다. 매매·전세·월세를 각각 비교합니다.
 
 - 실거래가: 국토교통부 아파트 매매·전월세 실거래가 API (공공데이터포털)
-- 호가: 사람이 확인한 호가를 CSV로 가져옵니다. 호가가 있으면 호가를 대표 가격으로 씁니다.
+- 호가: 네이버 부동산에서 수집하거나, 사람이 확인한 호가를 CSV로 가져옵니다. 호가가 있으면 호가를 대표 가격으로 씁니다.
 
 ## 설치
 
@@ -80,6 +80,23 @@ lawd_cd,dong,complex_name,deal_type,area_m2,floor,price,deposit,monthly_rent,che
 
 가져올 때 국토부 단지와 이름으로 짝짓고 **매칭률**과 미매칭 행을 출력합니다. 짝을 못 찾은 행은 건너뛰며, `--allow-new` 를 주면 새 단지로 추가합니다.
 
+### 네이버 부동산 호가 수집
+
+> 네이버는 부동산 API를 공식 제공하지 않습니다. 이 기능은 웹사이트가 내부적으로 쓰는 API를 호출하므로 응답 구조나 차단 정책이 예고 없이 바뀔 수 있고, 네이버 이용약관과 충돌할 수 있습니다. **개인 조회 용도로만** 쓰고, 요청 간 딜레이(0.5초)를 줄이지 마세요. 호출 방식은 [naver-land-mcp](https://github.com/Seonh0/naver-land-mcp)(MIT)를 참고했습니다.
+
+```bash
+# 국토부 실거래가를 먼저 받아 두어야 단지를 짝지을 수 있습니다
+python -m house_estate.ingest naver                                  # 전체 지역, 매매·전세·월세
+python -m house_estate.ingest naver --regions "서울 강남구,11650" --deal-types 매매
+python -m house_estate.ingest naver --max-complexes 0                # 매물 있는 단지 전부 (오래 걸림)
+```
+
+- 지역마다 법정동 → 단지 → 매물 순서로 받습니다. 거래 유형마다 **매물이 많은 단지 25곳**(`--max-complexes`)까지 받으므로 나머지 단지는 실거래가로만 비교됩니다.
+- 은평처럼 `dongs` 로 나눈 지역은 그 법정동만 받습니다.
+- 지역마다 그 지역의 네이버 호가를 통째로 교체합니다. CSV로 넣은 호가는 따로 저장되어 지워지지 않습니다. 한 지역이 실패하면 그 지역의 기존 호가는 남겨 둡니다.
+- 전체 지역 × 3개 거래 유형이면 수십 분 걸릴 수 있습니다. 하루 한 번 정도가 적당합니다.
+- 대표 가격은 가장 낮은 호가라서, 실제보다 지나치게 싼 미끼 매물이 결과에 나올 수 있습니다. 결과의 참고 실거래가와 함께 보세요.
+
 ## 서버 실행
 
 ```bash
@@ -109,5 +126,6 @@ uvicorn --factory house_estate.api:create_app --app-dir src --reload
 
 ```bash
 ruff check . && mypy && pytest     # 실제 API 호출 테스트는 제외됨
-pytest -m live -rs                 # .env 의 키로 실제 국토부 API 확인 (한국 IP에서 실행)
+pytest -m live -rs                 # 실제 국토부 API(.env 의 키)와 네이버 부동산 확인 (한국 IP에서 실행)
+pytest -m live -rs -k naver        # 네이버만
 ```

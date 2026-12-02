@@ -37,7 +37,9 @@ class AskCsvError(ValueError):
 
 @dataclass(frozen=True)
 class AskRow:
-    line: int
+    """호가 한 건. CSV와 네이버 부동산 수집이 함께 씁니다."""
+
+    ref: str  # 보고용 위치 표시 (예: "3행", "네이버 매물 2512345678")
     lawd_cd: str
     dong: str
     complex_name: str
@@ -92,7 +94,7 @@ def parse_ask_csv(text: str) -> tuple[list[AskRow], list[str]]:
             floor_raw = (raw.get("floor") or "").strip()
             rows.append(
                 AskRow(
-                    line=line,
+                    ref=f"{line}행",
                     lawd_cd=lawd,
                     dong=(raw.get("dong") or "").strip(),
                     complex_name=(raw["complex_name"] or "").strip(),
@@ -113,13 +115,24 @@ def parse_ask_csv(text: str) -> tuple[list[AskRow], list[str]]:
 def build_ask_rows(
     text: str, known_complexes: list[Complex], *, allow_new: bool = False
 ) -> AskImport:
-    """CSV를 읽어 국토부 단지와 짝짓습니다.
+    """CSV를 읽어 국토부 단지와 짝짓습니다."""
+    parsed, errors = parse_ask_csv(text)
+    return match_ask_rows(parsed, known_complexes, allow_new=allow_new, errors=errors)
 
-    짝을 못 찾은 행은 기본적으로 건너뛰고 unmatched 에 남깁니다.
+
+def match_ask_rows(
+    parsed: list[AskRow],
+    known_complexes: list[Complex],
+    *,
+    allow_new: bool = False,
+    errors: list[str] | None = None,
+) -> AskImport:
+    """호가를 국토부 단지와 짝지어 저장할 기록으로 바꿉니다.
+
+    짝을 못 찾은 호가는 기본적으로 건너뛰고 unmatched 에 남깁니다.
     allow_new=True 면 새 단지로 추가합니다 (같은 단지가 두 번 생길 수 있으니 주의).
     """
-    parsed, errors = parse_ask_csv(text)
-    result = AskImport(errors=errors)
+    result = AskImport(errors=list(errors or []))
     matcher = ComplexMatcher(known_complexes)
 
     for row in parsed:
@@ -136,7 +149,7 @@ def build_ask_rows(
             )
             result.added_new += 1
         else:
-            result.unmatched.append(f"{row.line}행: {row.complex_name} ({row.lawd_cd} {row.dong})")
+            result.unmatched.append(f"{row.ref}: {row.complex_name} ({row.lawd_cd} {row.dong})")
             continue
         try:
             record = PriceRecord(
@@ -151,7 +164,7 @@ def build_ask_rows(
                 monthly_rent=row.monthly_rent if row.deal_type is not DealType.JEONSE else 0,
             )
         except ValueError as e:
-            result.errors.append(f"{row.line}행: {e}")
+            result.errors.append(f"{row.ref}: {e}")
             continue
         result.rows.append(SourceRow(complex=cx, record=record))
     return result

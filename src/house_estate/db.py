@@ -58,6 +58,11 @@ def ask_batch_key(lawd_cd: str) -> str:
     return f"ask:{lawd_cd}"
 
 
+def naver_batch_key(region_name: str) -> str:
+    # 손으로 넣은 CSV 호가(ask:)와 따로 저장해, 네이버를 다시 받아도 CSV 호가는 남깁니다
+    return f"naver:{region_name}"
+
+
 class Repository:
     def __init__(self, path: Path | str) -> None:
         if str(path) != ":memory:":
