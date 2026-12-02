@@ -21,13 +21,19 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 
 class RegionOut(BaseModel):
-    rank: int
     name: str
     lawd_cd: str
+    dongs: list[str]
+
+
+class TierOut(BaseModel):
+    tier: int
+    note: str
+    regions: list[RegionOut]
 
 
 class RegionsOut(BaseModel):
-    regions: list[RegionOut]
+    tiers: list[TierOut]
     rent_conversion_rate: float
     lookback_months: int
 
@@ -65,9 +71,16 @@ def create_app(
     @app.get("/api/regions", response_model=RegionsOut)
     def regions(cfg: ConfigDep) -> RegionsOut:
         return RegionsOut(
-            regions=[
-                RegionOut(rank=i, name=r.name, lawd_cd=r.lawd_cd)
-                for i, r in enumerate(cfg.regions, start=1)
+            tiers=[
+                TierOut(
+                    tier=t.tier,
+                    note=t.note,
+                    regions=[
+                        RegionOut(name=r.name, lawd_cd=r.lawd_cd, dongs=r.dongs)
+                        for r in t.regions
+                    ],
+                )
+                for t in cfg.tiers
             ],
             rent_conversion_rate=cfg.rent_conversion_rate,
             lookback_months=cfg.lookback_months,
@@ -77,23 +90,24 @@ def create_app(
     def complexes(
         cfg: ConfigDep,
         db: RepoDep,
-        region: Annotated[str, Query(pattern=r"^\d{5}$")],
+        region: Annotated[str, Query(min_length=1, description="설정 파일의 지역 이름")],
         q: Annotated[str, Query(max_length=50)] = "",
     ) -> list[Complex]:
         try:
-            cfg.rank_of(region)
+            area = cfg.region(region)
         except UnknownRegionError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
-        return db.find_complexes(region, q)
+        found = db.find_complexes(area.lawd_cd, q, limit=1000)
+        return [c for c in found if area.contains(c.lawd_cd, c.dong)][:20]
 
     @app.post("/api/search", response_model=SearchResponse)
     def do_search(req: SearchRequest, cfg: ConfigDep, db: RepoDep) -> SearchResponse:
         today_value: date = app.state.today()
         try:
-            targets = cfg.pricier_than(req.region_lawd_cd)
+            areas = [*cfg.comparison_targets(req.region), cfg.region(req.region)]
         except UnknownRegionError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
-        codes = [r.lawd_cd for r in targets] + [req.region_lawd_cd]
+        codes = list(dict.fromkeys(a.lawd_cd for a in areas))
         since = lookback_start(today_value, cfg.lookback_months)
         try:
             return search(

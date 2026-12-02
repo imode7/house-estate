@@ -50,23 +50,24 @@ def test_health_and_index(client: TestClient) -> None:
 
 def test_regions(client: TestClient) -> None:
     data = client.get("/api/regions").json()
-    assert [r["rank"] for r in data["regions"]] == [1, 2, 3]
+    assert [t["tier"] for t in data["tiers"]] == [1, 2]
+    assert [r["name"] for r in data["tiers"][0]["regions"]] == ["서울 강남구", "서울 서초구"]
     assert data["rent_conversion_rate"] == 0.05
 
 
 def test_complexes(client: TestClient) -> None:
-    res = client.get("/api/complexes", params={"region": "11440", "q": "마포"})
+    res = client.get("/api/complexes", params={"region": "서울 마포구", "q": "마포"})
     assert [c["name"] for c in res.json()] == ["마포래미안푸르지오"]
-    assert client.get("/api/complexes", params={"region": "99999"}).status_code == 404
-    assert client.get("/api/complexes", params={"region": "abc"}).status_code == 422
+    assert client.get("/api/complexes", params={"region": "없는구"}).status_code == 404
+    assert client.get("/api/complexes", params={"region": ""}).status_code == 422
 
 
 def test_search_sale_prefers_ask(client: TestClient) -> None:
-    res = client.post("/api/search", json={"region_lawd_cd": "11440", "deal_type": "sale",
+    res = client.post("/api/search", json={"region": "서울 마포구", "deal_type": "sale",
                                            "price": 340_000})
     assert res.status_code == 200
     data = res.json()
-    assert [r["lawd_cd"] for r in data["target_regions"]] == ["11680", "11650"]
+    assert [r["name"] for r in data["target_regions"]] == ["서울 강남구", "서울 서초구"]
     names = [(r["complex"]["name"], r["representative"]["source"], r["representative"]["amount"])
              for r in data["results"]]
     # 래미안대치팰리스: 실거래 34.5억이지만 호가 33억이 대표 → 포함
@@ -76,7 +77,7 @@ def test_search_sale_prefers_ask(client: TestClient) -> None:
 
 def test_search_monthly(client: TestClient) -> None:
     # 입력: 1억 + 월 300 → 82,000. 은마 호가 1억 + 월 200 → 58,000
-    res = client.post("/api/search", json={"region_lawd_cd": "11440", "deal_type": "monthly",
+    res = client.post("/api/search", json={"region": "서울 마포구", "deal_type": "monthly",
                                            "deposit": 10_000, "monthly_rent": 300})
     data = res.json()
     assert data["input_amount"] == 82_000
@@ -86,8 +87,8 @@ def test_search_monthly(client: TestClient) -> None:
 
 
 def test_search_with_reference_complex(client: TestClient) -> None:
-    mapo = client.get("/api/complexes", params={"region": "11440"}).json()[0]
-    res = client.post("/api/search", json={"region_lawd_cd": "11440", "deal_type": "sale",
+    mapo = client.get("/api/complexes", params={"region": "서울 마포구"}).json()[0]
+    res = client.post("/api/search", json={"region": "서울 마포구", "deal_type": "sale",
                                            "complex_id": mapo["id"]})
     data = res.json()
     assert data["input_amount"] == 200_000
@@ -95,11 +96,11 @@ def test_search_with_reference_complex(client: TestClient) -> None:
 
 
 def test_search_errors(client: TestClient) -> None:
-    assert client.post("/api/search", json={"region_lawd_cd": "11440",
+    assert client.post("/api/search", json={"region": "서울 마포구",
                                             "deal_type": "sale"}).status_code == 422
-    assert client.post("/api/search", json={"region_lawd_cd": "99999", "deal_type": "sale",
+    assert client.post("/api/search", json={"region": "없는구", "deal_type": "sale",
                                             "price": 1}).status_code == 404
-    res = client.post("/api/search", json={"region_lawd_cd": "11440", "deal_type": "jeonse",
+    res = client.post("/api/search", json={"region": "서울 마포구", "deal_type": "jeonse",
                                            "complex_id": "11440|아현동|마포래미안푸르지오"})
     assert res.status_code == 422
     assert "가격이 없습니다" in res.json()["detail"]

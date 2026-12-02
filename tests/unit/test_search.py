@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from house_estate.config import AppConfig, Region, UnknownRegionError
+from house_estate.config import AppConfig, UnknownRegionError
 from house_estate.models import (
     Complex,
     DealType,
@@ -14,14 +14,21 @@ from house_estate.search import ReferencePriceError, lookback_start, search
 
 TODAY = date(2026, 12, 2)
 
-CONFIG = AppConfig(
-    regions=[
-        Region(name="강남구", lawd_cd="11680"),
-        Region(name="서초구", lawd_cd="11650"),
-        Region(name="마포구", lawd_cd="11440"),
-    ],
-    rent_conversion_rate=0.05,
-    lookback_months=6,
+CONFIG = AppConfig.model_validate(
+    {
+        "tiers": [
+            {"tier": 1, "regions": [{"name": "강남구", "lawd_cd": "11680"},
+                                    {"name": "서초구", "lawd_cd": "11650"}]},
+            {"tier": 2, "regions": [{"name": "마포구", "lawd_cd": "11440"},
+                                    {"name": "성동구", "lawd_cd": "11200"}]},
+            {"tier": 3, "regions": [{"name": "은평(녹번 아래)", "lawd_cd": "11380",
+                                     "dongs": ["녹번동", "응암동"]}]},
+            {"tier": 4, "regions": [{"name": "은평(녹번 위)", "lawd_cd": "11380",
+                                     "dongs": ["불광동"]}]},
+        ],
+        "rent_conversion_rate": 0.05,
+        "lookback_months": 6,
+    }
 )
 
 COMPLEXES = {
@@ -31,6 +38,10 @@ COMPLEXES = {
         Complex(id="gn-b", name="강남B", lawd_cd="11680"),
         Complex(id="sc-a", name="서초A", lawd_cd="11650"),
         Complex(id="mp-a", name="마포A", lawd_cd="11440"),
+        Complex(id="sd-a", name="성동A", lawd_cd="11200"),
+        Complex(id="ep-low", name="은평아래", lawd_cd="11380", dong="응암동"),
+        Complex(id="ep-high", name="은평위", lawd_cd="11380", dong="불광동"),
+        Complex(id="ep-none", name="은평진관", lawd_cd="11380", dong="진관동"),
     ]
 }
 
@@ -58,33 +69,42 @@ def run(req: SearchRequest, records: list[PriceRecord]):  # type: ignore[no-unty
     return search(req, CONFIG, COMPLEXES, records, today=TODAY)
 
 
-def sale_req(region: str = "11440", price: int = 150_000, **kw: object) -> SearchRequest:
-    return SearchRequest(region_lawd_cd=region, deal_type=DealType.SALE, price=price, **kw)
+def sale_req(region: str = "마포구", price: int = 150_000, **kw: object) -> SearchRequest:
+    return SearchRequest(region=region, deal_type=DealType.SALE, price=price, **kw)
 
 
 # --- 대상 지역 선정 ---------------------------------------------------------
 
-def test_target_regions_are_those_ranked_above_input() -> None:
-    resp = run(sale_req("11440"), [])
-    assert [r.lawd_cd for r in resp.target_regions] == ["11680", "11650"]
-    assert resp.input_region.rank == 3
+def test_targets_are_same_or_pricier_tiers_except_input() -> None:
+    resp = run(sale_req("마포구"), [])
+    assert [r.name for r in resp.target_regions] == ["강남구", "서초구", "성동구"]
+    assert resp.input_region.tier == 2
 
 
-def test_top_region_has_no_targets_and_no_results() -> None:
-    resp = run(sale_req("11680"), [deal("gn-a", 100_000)])
-    assert resp.target_regions == []
-    assert resp.results == []
+def test_top_tier_compares_with_other_top_tier_regions() -> None:
+    resp = run(sale_req("강남구"), [deal("gn-a", 100_000), deal("sc-a", 100_000)])
+    assert [r.name for r in resp.target_regions] == ["서초구"]
+    assert [r.complex.id for r in resp.results] == ["sc-a"]
 
 
 def test_unknown_region_raises() -> None:
     with pytest.raises(UnknownRegionError):
-        run(sale_req("99999"), [])
+        run(sale_req("없는구"), [])
 
 
-def test_records_of_input_and_cheaper_regions_are_ignored() -> None:
-    resp = run(sale_req("11650"), [deal("mp-a", 10_000), deal("sc-a", 10_000),
-                                   deal("gn-a", 10_000)])
-    assert [r.complex.id for r in resp.results] == ["gn-a"]
+def test_input_region_and_cheaper_tiers_are_ignored() -> None:
+    records = [deal(c, 10_000) for c in ["mp-a", "sd-a", "gn-a", "ep-low"]]
+    resp = run(sale_req("마포구"), records)
+    assert sorted(r.complex.id for r in resp.results) == ["gn-a", "sd-a"]
+
+
+def test_district_split_by_dong() -> None:
+    records = [deal(c, 10_000) for c in ["ep-low", "ep-high", "ep-none"]]
+    resp = run(sale_req("은평(녹번 위)"), records)
+    # 같은 구라도 녹번 아래(3급지)는 대상, 자기 지역과 설정에 없는 진관동은 제외
+    assert [r.complex.id for r in resp.results] == ["ep-low"]
+    assert resp.results[0].region_name == "은평(녹번 아래)"
+    assert resp.results[0].region_tier == 3
 
 
 # --- 가격 비교 --------------------------------------------------------------
@@ -104,13 +124,13 @@ def test_deal_types_are_not_mixed() -> None:
 def test_jeonse_compares_deposit() -> None:
     records = [deal("gn-a", 79_000, deal_type=DealType.JEONSE),
                deal("gn-b", 81_000, deal_type=DealType.JEONSE)]
-    req = SearchRequest(region_lawd_cd="11440", deal_type=DealType.JEONSE, deposit=80_000)
+    req = SearchRequest(region="마포구", deal_type=DealType.JEONSE, deposit=80_000)
     assert [r.complex.id for r in run(req, records).results] == ["gn-a"]
 
 
 def test_monthly_rent_uses_converted_deposit() -> None:
     # 입력: 보증금 1억 + 월세 200 → 10,000 + 200*12/0.05 = 58,000
-    req = SearchRequest(region_lawd_cd="11440", deal_type=DealType.MONTHLY,
+    req = SearchRequest(region="마포구", deal_type=DealType.MONTHLY,
                         deposit=10_000, monthly_rent=200)
     records = [
         # 5,000 + 250*12/0.05 = 65,000 → 더 비쌈
@@ -182,11 +202,12 @@ def test_area_filter() -> None:
 
 # --- 정렬 -------------------------------------------------------------------
 
-def test_sorted_by_region_rank_then_closest_to_budget() -> None:
-    records = [deal("sc-a", 149_000), deal("gn-a", 100_000), deal("gn-b", 140_000)]
+def test_sorted_by_tier_then_closest_to_budget() -> None:
+    records = [deal("sd-a", 149_500), deal("sc-a", 149_000), deal("gn-a", 100_000),
+               deal("gn-b", 140_000)]
     resp = run(sale_req(), records)
-    assert [r.complex.id for r in resp.results] == ["gn-b", "gn-a", "sc-a"]
-    assert [r.region_rank for r in resp.results] == [1, 1, 2]
+    assert [r.complex.id for r in resp.results] == ["sc-a", "gn-b", "gn-a", "sd-a"]
+    assert [r.region_tier for r in resp.results] == [1, 1, 1, 2]
 
 
 # --- 기준 단지로 금액 정하기 ------------------------------------------------
@@ -194,7 +215,7 @@ def test_sorted_by_region_rank_then_closest_to_budget() -> None:
 def test_reference_complex_sets_input_amount() -> None:
     records = [deal("mp-a", 130_000), ask("mp-a", 135_000),
                deal("gn-a", 133_000), deal("gn-b", 136_000)]
-    req = SearchRequest(region_lawd_cd="11440", deal_type=DealType.SALE, complex_id="mp-a")
+    req = SearchRequest(region="마포구", deal_type=DealType.SALE, complex_id="mp-a")
     resp = run(req, records)
     assert resp.input_amount == 135_000  # 기준 단지도 호가 우선
     assert [r.complex.id for r in resp.results] == ["gn-a"]
@@ -202,7 +223,7 @@ def test_reference_complex_sets_input_amount() -> None:
 
 def test_reference_complex_with_several_areas_needs_area() -> None:
     records = [deal("mp-a", 90_000, area=59.9), deal("mp-a", 130_000, area=84.9)]
-    req = SearchRequest(region_lawd_cd="11440", deal_type=DealType.SALE, complex_id="mp-a")
+    req = SearchRequest(region="마포구", deal_type=DealType.SALE, complex_id="mp-a")
     with pytest.raises(ReferencePriceError, match="면적"):
         run(req, records)
     req2 = req.model_copy(update={"area_m2": 59.9})
@@ -210,20 +231,28 @@ def test_reference_complex_with_several_areas_needs_area() -> None:
 
 
 def test_reference_complex_must_be_in_input_region() -> None:
-    req = SearchRequest(region_lawd_cd="11440", deal_type=DealType.SALE, complex_id="gn-a")
+    req = SearchRequest(region="마포구", deal_type=DealType.SALE, complex_id="gn-a")
     with pytest.raises(ReferencePriceError):
         run(req, [deal("gn-a", 1)])
 
 
 def test_reference_complex_without_prices() -> None:
-    req = SearchRequest(region_lawd_cd="11440", deal_type=DealType.SALE, complex_id="mp-a")
+    req = SearchRequest(region="마포구", deal_type=DealType.SALE, complex_id="mp-a")
     with pytest.raises(ReferencePriceError, match="가격"):
         run(req, [])
 
 
 def test_explicit_amount_wins_over_reference_complex() -> None:
-    req = SearchRequest(region_lawd_cd="11440", deal_type=DealType.SALE, complex_id="mp-a",
+    req = SearchRequest(region="마포구", deal_type=DealType.SALE, complex_id="mp-a",
                         price=120_000)
     resp = run(req, [deal("mp-a", 130_000), deal("gn-a", 125_000)])
     assert resp.input_amount == 120_000
     assert resp.results == []
+
+
+def test_reference_complex_in_split_district() -> None:
+    req = SearchRequest(region="은평(녹번 위)", deal_type=DealType.SALE, complex_id="ep-high")
+    assert run(req, [deal("ep-high", 70_000)]).input_amount == 70_000
+    wrong = req.model_copy(update={"complex_id": "ep-low"})
+    with pytest.raises(ReferencePriceError):
+        run(wrong, [deal("ep-low", 70_000)])

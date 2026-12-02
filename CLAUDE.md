@@ -20,4 +20,4 @@
 
 - `src/house_estate/search.py`: 핵심 비교 로직. I/O 없는 순수 함수이며, 바꿀 때는 tests/unit/test_search.py 부터 고친다.
 - `src/house_estate/sources/`: 데이터 소스 (molit.py 국토부, ask_csv.py 호가 CSV)
-- `config/regions.yaml`: 지역 순위 (위에 있을수록 비싼 지역)
+- `config/regions.yaml`: 수도권 1~5급지 (숫자가 작을수록 비쌈). 검색 대상은 입력 지역과 같거나 더 비싼 급지의 다른 지역이다. 한 구를 나눌 때는 `dongs` 에 법정동을 적는다 (예: 은평구).

@@ -51,7 +51,7 @@
 <body>
 <main>
   <h1>아파트 가격 비교</h1>
-  <p class="sub">내 지역보다 비싼 지역에서, 내 가격보다 싼 아파트를 찾습니다. 금액 단위는 만원입니다.</p>
+  <p class="sub">내 지역과 같거나 더 비싼 급지에서, 내 가격보다 싼 아파트를 찾습니다. 금액 단위는 만원입니다.</p>
 
   <form id="form">
     <label>내 지역
@@ -88,7 +88,7 @@
   <p id="summary"></p>
   <div class="table-wrap"><table id="results" class="hidden">
     <thead><tr>
-      <th>지역</th><th>단지</th><th>전용㎡</th><th>대표 가격</th><th>출처</th><th>날짜</th>
+      <th>급지</th><th>지역</th><th>단지</th><th>전용㎡</th><th>대표 가격</th><th>출처</th><th>날짜</th>
       <th>참고 실거래</th><th>입력보다</th>
     </tr></thead>
     <tbody></tbody>
@@ -124,9 +124,12 @@ function esc(s) {
 async function loadRegions() {
   const res = await fetch("/api/regions");
   const data = await res.json();
-  $("region").innerHTML = data.regions
-    .map((r) => `<option value="${r.lawd_cd}">${r.rank}. ${esc(r.name)}</option>`).join("");
-  $("region").selectedIndex = data.regions.length - 1;
+  $("region").innerHTML = data.tiers.map((t) =>
+    `<optgroup label="${t.tier}급지 · ${esc(t.note)}">` +
+    t.regions.map((r) => `<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("") +
+    "</optgroup>").join("");
+  $("region").value = "서울 마포구";
+  if (!$("region").value) $("region").selectedIndex = 0;
 }
 
 let searchTimer;
@@ -134,7 +137,7 @@ $("complex").addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(async () => {
     const q = $("complex").value.trim();
-    const res = await fetch(`/api/complexes?region=${$("region").value}&q=${encodeURIComponent(q)}`);
+    const res = await fetch(`/api/complexes?region=${encodeURIComponent($("region").value)}&q=${encodeURIComponent(q)}`);
     if (!res.ok) return;
     const list = await res.json();
     complexIds.clear();
@@ -153,7 +156,7 @@ $("form").addEventListener("submit", async (e) => {
   $("error").textContent = "";
   const d = dealType();
   const num = (id) => ($(id).value === "" ? null : Number($(id).value));
-  const body = { region_lawd_cd: $("region").value, deal_type: d };
+  const body = { region: $("region").value, deal_type: d };
   if (d === "sale") body.price = num("price");
   else body.deposit = num("deposit");
   if (d === "monthly") body.monthly_rent = num("rent");
@@ -174,15 +177,18 @@ $("form").addEventListener("submit", async (e) => {
     $("summary").textContent = "";
     return;
   }
-  const regions = data.target_regions.map((r) => r.name).join(", ") || "없음 (가장 비싼 지역입니다)";
+  const tier = data.input_region.tier;
   $("summary").textContent =
-    `기준 ${won(data.input_amount)} · 비교 지역: ${regions} · ${data.since} 이후 데이터 · ` +
+    `기준 ${won(data.input_amount)} · ${data.input_region.name}(${tier}급지) → ` +
+    `${tier === 1 ? "같은 1급지" : `1~${tier}급지`} 다른 지역 ${data.target_regions.length}곳 · ` +
+    `${data.since} 이후 데이터 · ` +
     `${data.amount_note} · ${data.results.length}건`;
   $("results").querySelector("tbody").innerHTML = data.results.map((it) => {
     const rep = it.representative, ref = it.reference;
     const src = rep.source === "ask"
       ? '<span class="tag ask">호가</span>' : '<span class="tag deal">실거래</span>';
     return `<tr>
+      <td>${it.region_tier}급지</td>
       <td>${esc(it.region_name)}</td>
       <td class="wrap">${esc(it.complex.name)} <span class="muted">${esc(it.complex.dong)}</span></td>
       <td class="num">${it.area_m2.toFixed(2)}</td>

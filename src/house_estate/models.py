@@ -106,7 +106,7 @@ class SearchRequest(BaseModel):
     금액을 직접 주거나, complex_id(기준 단지)만 주면 그 단지의 대표 가격을 기준으로 씁니다.
     """
 
-    region_lawd_cd: str = Field(pattern=r"^\d{5}$")
+    region: str = Field(min_length=1)  # 설정 파일의 지역 이름 (예: "서울 마포구")
     deal_type: DealType
     price: int | None = Field(default=None, ge=0)
     deposit: int | None = Field(default=None, ge=0)
@@ -146,7 +146,7 @@ class PriceQuote(BaseModel):
 class SearchResultItem(BaseModel):
     complex: Complex
     region_name: str
-    region_rank: int  # 1이 가장 비싼 지역
+    region_tier: int  # 급지. 1이 가장 비쌈
     area_m2: float
     representative: PriceQuote  # 호가가 있으면 호가, 없으면 최근 실거래
     reference: PriceQuote | None = None  # 다른 출처의 가격 (참고용)
@@ -156,7 +156,8 @@ class SearchResultItem(BaseModel):
 class TargetRegion(BaseModel):
     name: str
     lawd_cd: str
-    rank: int
+    tier: int
+    dongs: list[str] = Field(default_factory=list)
 
 
 class SearchResponse(BaseModel):

@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import date
 
-from .config import AppConfig
+from .config import AppConfig, Region
 from .models import (
     DEAL_TYPE_LABELS,
     Complex,
@@ -113,7 +113,7 @@ def resolve_input_amount(
         )
     assert req.complex_id is not None  # SearchRequest 검증에서 보장
     ref = complexes.get(req.complex_id)
-    if ref is None or ref.lawd_cd != req.region_lawd_cd:
+    if ref is None or not config.region(req.region).contains(ref.lawd_cd, ref.dong):
         raise ReferencePriceError(f"입력 지역에 없는 기준 단지입니다: {req.complex_id}")
     groups = _group(r for r in records if r.complex_id == ref.id)
     if not groups:
@@ -139,6 +139,12 @@ def amount_note(deal_type: DealType, rate: float) -> str:
     )
 
 
+def _target(region: Region) -> TargetRegion:
+    return TargetRegion(
+        name=region.name, lawd_cd=region.lawd_cd, tier=region.tier, dongs=region.dongs
+    )
+
+
 def search(
     req: SearchRequest,
     config: AppConfig,
@@ -148,21 +154,21 @@ def search(
     today: date,
 ) -> SearchResponse:
     rate = config.rent_conversion_rate
-    input_rank = config.rank_of(req.region_lawd_cd)
-    input_region = config.regions[input_rank - 1]
-    targets = config.pricier_than(req.region_lawd_cd)
-    rank_by_code = {r.lawd_cd: i for i, r in enumerate(config.regions, start=1)}
+    input_region = config.region(req.region)
+    targets = config.comparison_targets(req.region)
     since = lookback_start(today, config.lookback_months)
 
     relevant = _filter(records, req, since)
     input_amount = resolve_input_amount(req, config, complexes, relevant)
 
-    target_codes = {r.lawd_cd for r in targets}
-    target_records = [
-        r
-        for r in relevant
-        if (c := complexes.get(r.complex_id)) is not None and c.lawd_cd in target_codes
-    ]
+    # 단지마다 속한 지역을 찾아, 검색 대상 지역에 속한 단지만 남깁니다
+    target_names = {r.name for r in targets}
+    region_of: dict[str, Region] = {}
+    for cx in complexes.values():
+        area = config.area_of(cx.lawd_cd, cx.dong)
+        if area is not None and area.name in target_names:
+            region_of[cx.id] = area
+    target_records = [r for r in relevant if r.complex_id in region_of]
 
     results: list[SearchResultItem] = []
     for (complex_id, _), group in _group(target_records).items():
@@ -172,13 +178,12 @@ def search(
         rep, ref = quotes
         if rep.amount >= input_amount:
             continue
-        cx = complexes[complex_id]
-        rank = rank_by_code[cx.lawd_cd]
+        area = region_of[complex_id]
         results.append(
             SearchResultItem(
-                complex=cx,
-                region_name=config.regions[rank - 1].name,
-                region_rank=rank,
+                complex=complexes[complex_id],
+                region_name=area.name,
+                region_tier=area.tier,
                 area_m2=rep.area_m2,
                 representative=rep,
                 reference=ref,
@@ -186,19 +191,14 @@ def search(
             )
         )
 
-    # 비싼 지역 먼저, 같은 지역 안에서는 입력 금액에 가까운(비싼) 순서
-    results.sort(key=lambda it: (it.region_rank, it.cheaper_by, it.complex.name))
+    # 비싼 급지 먼저, 같은 급지 안에서는 입력 금액에 가까운(비싼) 순서
+    results.sort(key=lambda it: (it.region_tier, it.cheaper_by, it.complex.name))
 
     return SearchResponse(
         input_amount=input_amount,
-        input_region=TargetRegion(
-            name=input_region.name, lawd_cd=input_region.lawd_cd, rank=input_rank
-        ),
+        input_region=_target(input_region),
         deal_type=req.deal_type,
-        target_regions=[
-            TargetRegion(name=r.name, lawd_cd=r.lawd_cd, rank=rank_by_code[r.lawd_cd])
-            for r in targets
-        ],
+        target_regions=[_target(r) for r in targets],
         since=since,
         amount_note=amount_note(req.deal_type, rate),
         results=results,

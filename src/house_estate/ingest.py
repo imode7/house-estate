@@ -63,7 +63,7 @@ def ingest_asks(
 ) -> tuple[int, list[str]]:
     """호가 CSV를 지역별로 통째로 교체합니다. (가져온 건수, 보고 메시지)"""
     result = build_ask_rows(text, repo.all_complexes(), allow_new=allow_new)
-    known = {r.lawd_cd for r in config.regions}
+    known = set(config.lawd_codes())
     by_region: dict[str, list[SourceRow]] = {}
     messages = list(result.errors)
     for row in result.rows:
@@ -112,7 +112,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print("MOLIT_API_KEY 가 없습니다. .env 에 설정하세요 (.env.example 참고).",
                       file=sys.stderr)
                 return 2
-            codes = [c for c in args.regions.split(",") if c] or [r.lawd_cd for r in config.regions]
+            codes = [c for c in args.regions.split(",") if c] or config.lawd_codes()
             months = recent_months(date.today(), args.months or config.lookback_months)
             total = ingest_molit(repo, MolitClient(settings.molit_api_key), codes, months,
                                  force=args.force)
