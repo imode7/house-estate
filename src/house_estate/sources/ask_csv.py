@@ -1,7 +1,6 @@
 """호가 CSV 가져오기.
 
-네이버 부동산은 공식 API가 없고 robots.txt 가 자동 수집을 막고 있어서 크롤링하지 않습니다.
-대신 사람이 확인한 호가를 아래 형식의 CSV로 가져옵니다. 금액은 만원 단위입니다.
+사람이 확인한 호가를 아래 형식의 CSV로 가져옵니다. 금액은 만원 단위입니다.
 
     lawd_cd,dong,complex_name,deal_type,area_m2,floor,price,deposit,monthly_rent,checked_date
     11680,대치동,래미안대치팰리스,매매,84.97,12,330000,,,2026-11-20

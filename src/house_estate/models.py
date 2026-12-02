@@ -23,7 +23,7 @@ DEAL_TYPE_LABELS: dict[DealType, str] = {
 
 class PriceSourceKind(StrEnum):
     MOLIT_DEAL = "molit_deal"  # 국토부 실거래
-    ASK = "ask"  # 호가 (네이버 부동산 등에서 확인해 CSV로 가져온 값)
+    ASK = "ask"  # 호가 (사람이 확인해 CSV로 가져온 값)
 
 
 class Complex(BaseModel):
