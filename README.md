@@ -8,14 +8,28 @@
 
 ## 설치
 
+macOS·Linux (uv 사용):
+
 ```bash
 uv venv && uv pip install -e ".[dev]"
 cp .env.example .env   # MOLIT_API_KEY 입력
 ```
 
-국토부 API 키는 [공공데이터포털](https://www.data.go.kr)에서 아래 두 API를 활용 신청한 뒤, 마이페이지의 **일반 인증키(Decoding)** 값을 넣습니다.
+Windows PowerShell (uv 없이):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+Copy-Item .env.example .env   # 메모장으로 열어 MOLIT_API_KEY 입력
+```
+
+Windows에서는 아래 명령의 `python`, `pytest`, `uvicorn` 을 `.venv\Scripts\python.exe -m pytest` 처럼 `.venv\Scripts\python.exe -m` 뒤에 붙여 실행합니다.
+
+국토부 API 키는 [공공데이터포털](https://www.data.go.kr)에서 아래 두 API를 활용 신청한 뒤, 마이페이지의 **일반 인증키**를 `.env` 에 넣습니다. 두 API는 같은 키를 씁니다.
 - 국토교통부_아파트 매매 실거래가 자료
 - 국토교통부_아파트 전월세 실거래가 자료
+
+키는 Encoding 형태(`%2B`, `%3D` 등이 들어 있음)와 Decoding 형태 중 무엇을 넣어도 됩니다. Encoding 형태는 프로그램이 디코딩해서 씁니다. 승인 직후에는 키가 반영되기까지 1~2시간 걸릴 수 있습니다.
 
 ## 급지 설정
 
@@ -96,5 +110,5 @@ uvicorn --factory house_estate.api:create_app --app-dir src --reload
 
 ```bash
 ruff check . && mypy && pytest     # 실제 API 호출 테스트는 제외됨
-MOLIT_API_KEY=... pytest -m live   # 실제 국토부 API 스키마 확인 (한국 IP에서 실행)
+pytest -m live -rs                 # .env 의 키로 실제 국토부 API 확인 (한국 IP에서 실행)
 ```

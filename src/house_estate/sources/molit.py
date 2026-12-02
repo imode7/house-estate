@@ -5,7 +5,8 @@
 - 요청 변수: serviceKey, LAWD_CD(시군구 5자리), DEAL_YMD(YYYYMM), pageNo, numOfRows
 - 금액 단위: 만원, "82,500" 처럼 쉼표가 들어 있음
 
-serviceKey 는 포털의 '일반 인증키(Decoding)' 값을 쓰세요. httpx가 URL 인코딩을 합니다.
+serviceKey 는 포털의 일반 인증키를 씁니다. Encoding(%2B 등이 들어 있는 값)과 Decoding 값
+어느 쪽을 넣어도 됩니다. Encoding 값은 디코딩해서 쓰고, URL 인코딩은 httpx가 합니다.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date
+from urllib.parse import unquote
 
 import httpx
 
@@ -27,6 +29,22 @@ SUCCESS_CODES = {"00", "000"}
 
 class MolitApiError(RuntimeError):
     pass
+
+
+def normalize_service_key(key: str) -> str:
+    """Encoding 형태의 키(%2B, %2F, %3D 포함)를 Decoding 형태로 바꿉니다.
+
+    Encoding 키를 그대로 보내면 한 번 더 인코딩되어 SERVICE_KEY_IS_NOT_REGISTERED_ERROR 가 납니다.
+    Decoding 키에는 '%' 가 없으므로 그대로 돌려줍니다.
+    """
+    key = key.strip().strip('"').strip("'")
+    return unquote(key) if "%" in key else key
+
+
+_KEY_ERROR_HINT = (
+    " (인증키를 확인하세요: 활용신청 승인 여부, 승인 직후라면 1~2시간 뒤 다시 시도,"
+    " 매매·전월세 두 API 모두 신청했는지)"
+)
 
 
 @dataclass(frozen=True)
@@ -58,9 +76,12 @@ def _int_or_none(raw: str) -> int | None:
 def _check_header(root: ET.Element) -> None:
     # 게이트웨이 오류 (인증키 오류, 호출 한도 초과 등)는 형식이 다름
     if root.tag == "OpenAPI_ServiceResponse":
-        msg = root.findtext(".//returnAuthMsg") or root.findtext(".//errMsg") or "알 수 없음"
-        code = root.findtext(".//returnReasonCode") or "?"
-        raise MolitApiError(f"국토부 API 오류 {code}: {msg}")
+        err = (root.findtext(".//errMsg") or "").strip()
+        auth = (root.findtext(".//returnAuthMsg") or "").strip()
+        code = (root.findtext(".//returnReasonCode") or "?").strip()
+        msg = " / ".join(m for m in (err, auth) if m) or "알 수 없음"
+        hint = _KEY_ERROR_HINT if "SERVICE_KEY" in f"{err} {auth}" else ""
+        raise MolitApiError(f"국토부 API 오류 {code}: {msg}{hint}")
     code = (root.findtext("header/resultCode") or "").strip()
     if code not in SUCCESS_CODES:
         msg = root.findtext("header/resultMsg") or "알 수 없음"
@@ -157,7 +178,7 @@ class MolitClient:
         num_rows: int = 1000,
         max_pages: int = 50,
     ) -> None:
-        self._key = service_key
+        self._key = normalize_service_key(service_key)
         self._http = http or httpx.Client(timeout=30)
         self._num_rows = num_rows
         self._max_pages = max_pages
@@ -177,6 +198,9 @@ class MolitClient:
                 },
             )
             if resp.status_code != 200:
+                # 인증 오류는 403 과 함께 XML 본문으로 옵니다. 해석되면 그 메시지를 씁니다
+                if "OpenAPI_ServiceResponse" in resp.text:
+                    _parse(resp.text, lawd_cd, kind)
                 raise MolitApiError(f"국토부 API HTTP {resp.status_code}: {resp.text[:200]}")
             page = _parse(resp.text, lawd_cd, kind)
             rows.extend(page.rows)

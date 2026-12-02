@@ -12,6 +12,7 @@ from house_estate.sources.molit import (
     TRADE_URL,
     MolitApiError,
     MolitClient,
+    normalize_service_key,
     parse_rent_xml,
     parse_trade_xml,
 )
@@ -158,3 +159,25 @@ def test_normalize_name_equivalents(a: str, b: str) -> None:
 
 def test_normalize_name_keeps_distinct_names() -> None:
     assert normalize_name("래미안대치팰리스") != normalize_name("래미안대치팰리스2")
+
+
+def test_normalize_service_key() -> None:
+    assert normalize_service_key("ab%2Bcd%2Fef%3D%3D") == "ab+cd/ef=="
+    assert normalize_service_key("ab+cd/ef==") == "ab+cd/ef=="
+    assert normalize_service_key('  "ab%2Bcd"  ') == "ab+cd"
+
+
+@respx.mock
+def test_client_decodes_encoding_key_before_sending() -> None:
+    route = respx.get(TRADE_URL).mock(return_value=httpx.Response(200, text=fixture("empty.xml")))
+    MolitClient("ab%2Bcd%3D%3D", http=httpx.Client()).fetch_trades("11680", "202610")
+    assert route.calls[0].request.url.params["serviceKey"] == "ab+cd=="
+    # 한 번만 인코딩되어 전송됨
+    assert "serviceKey=ab%2Bcd%3D%3D" in str(route.calls[0].request.url)
+
+
+@respx.mock
+def test_client_403_key_error_has_hint() -> None:
+    respx.get(TRADE_URL).mock(return_value=httpx.Response(403, text=fixture("error_gateway.xml")))
+    with pytest.raises(MolitApiError, match="등록되지 않은 서비스키.*활용신청"):
+        MolitClient("KEY", http=httpx.Client()).fetch_trades("11680", "202610")

@@ -13,7 +13,8 @@
 
 - 설치: `uv venv && uv pip install -e ".[dev]"`
 - 검사: `ruff check . && mypy && pytest`
-- 실제 국토부 API 확인: `MOLIT_API_KEY=... pytest -m live` (한국 IP에서만 동작)
+- 실제 국토부 API 확인: `pytest -m live -rs` (.env 의 MOLIT_API_KEY 사용, 한국 IP에서만 동작. 이 클라우드 환경에서는 data.go.kr 접속이 막혀 있다)
+- 사용자는 Windows PowerShell 을 쓴다. 사용자에게 줄 명령은 PowerShell 기준으로 쓰고, `.venv\Scripts\python.exe -m ...` 형태로 쓴다.
 - 서버: `uvicorn --factory house_estate.api:create_app --app-dir src --reload`
 
 ## 구조

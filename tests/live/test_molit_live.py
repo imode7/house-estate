@@ -1,12 +1,11 @@
-"""실제 국토부 API 호출 확인. 키를 넣고 수동으로 실행합니다.
+"""실제 국토부 API 호출 확인. .env 의 MOLIT_API_KEY 를 읽어 수동으로 실행합니다.
 
-    MOLIT_API_KEY=... pytest -m live
+    pytest -m live -rs
 """
-
-import os
 
 import pytest
 
+from house_estate.config import load_settings
 from house_estate.ingest import recent_months
 from house_estate.sources.molit import MolitClient
 
@@ -15,9 +14,9 @@ pytestmark = pytest.mark.live
 
 @pytest.fixture
 def client() -> MolitClient:
-    key = os.environ.get("MOLIT_API_KEY")
+    key = load_settings().molit_api_key
     if not key:
-        pytest.skip("MOLIT_API_KEY 가 없습니다")
+        pytest.skip("MOLIT_API_KEY 가 없습니다. .env 에 설정하세요")
     return MolitClient(key)
 
 
