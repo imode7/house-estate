@@ -1,0 +1,23 @@
+# house-estate
+
+아파트 가격 비교 서비스 (Python + FastAPI). 사용법은 README.md 참고.
+
+## 작업 규칙
+
+- 커밋과 푸시는 반드시 사용자 허락을 받은 뒤에 한다. 커밋 전에 바뀐 파일과 커밋 메시지를 먼저 보여 준다.
+- 소스를 바꿀 때는 README.md 와 CLAUDE.md 도 함께 고쳐야 하는지 확인하고, 필요하면 같은 변경에 포함한다.
+- 네이버 부동산 등 robots.txt 가 수집을 막는 사이트는 크롤링하지 않는다. 호가는 CSV로만 가져온다.
+- API 키 등 비밀값은 .env 에만 두고 커밋하지 않는다.
+
+## 개발 명령
+
+- 설치: `uv venv && uv pip install -e ".[dev]"`
+- 검사: `ruff check . && mypy && pytest`
+- 실제 국토부 API 확인: `MOLIT_API_KEY=... pytest -m live` (한국 IP에서만 동작)
+- 서버: `uvicorn --factory house_estate.api:create_app --app-dir src --reload`
+
+## 구조
+
+- `src/house_estate/search.py`: 핵심 비교 로직. I/O 없는 순수 함수이며, 바꿀 때는 tests/unit/test_search.py 부터 고친다.
+- `src/house_estate/sources/`: 데이터 소스 (molit.py 국토부, ask_csv.py 호가 CSV)
+- `config/regions.yaml`: 지역 순위 (위에 있을수록 비싼 지역)
